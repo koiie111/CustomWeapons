@@ -540,8 +540,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
     private static ushort KnifeBase(string? model, int team) => model switch
     {
         "knife_midas" => 515,
-        "advent_2026_knife_blue" or "advent_2026_knife_red" => 526,
-        "knife_wolfeyes" => team == 2 ? (ushort)59 : (ushort)42,
+        "knife_wolfeyes" or "advent_2026_knife_blue" or "advent_2026_knife_red" => team == 2 ? (ushort)59 : (ushort)42,
         _ => 0
     };
 
