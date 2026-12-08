@@ -20,13 +20,13 @@
       "Name": "Нож",
       "Skins": {
         "advent_2026_knife_blue": {
-          "Name": "Синий кастомный нож",
+          "Name": "Invitational | Лёд",
           "Model": "models/kolka/val/esportsinvitational/esportsinvitational_blue.vmdl",
           "Private": true,
           "Hide": true
         },
         "advent_2026_knife_red": {
-          "Name": "Красный кастомный нож",
+          "Name": "Invitational | Рубин",
           "Model": "models/kolka/val/esportsinvitational/esportsinvitational_red.vmdl",
           "Private": true,
           "Hide": true
