@@ -5,17 +5,19 @@ namespace CustomWeapons.Tests;
 
 public sealed class WeaponTests
 {
-    [Fact]
-    public void ShippedCatalogIncludesPrivateAdventKnife()
+    [Theory]
+    [InlineData("blue")]
+    [InlineData("red")]
+    public void ShippedCatalogIncludesPrivateAdventKnife(string color)
     {
         using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "CustomWeapons.json")));
         var weapons = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, WeaponDefinition>>(
             document.RootElement.GetProperty("Weapons"))!;
         SkinRules.ValidateWeapons(weapons);
-        Assert.Equal(7, weapons.Values.Sum(w => w.Skins.Count));
-        var knife = weapons["weapon_knife"].Skins["advent_2026_knife_blue"];
+        Assert.Equal(8, weapons.Values.Sum(w => w.Skins.Count));
+        var knife = weapons["weapon_knife"].Skins[$"advent_2026_knife_{color}"];
         Assert.True(knife.Private && knife.Hide);
-        Assert.Equal("models/kolka/val/esportsinvitational/esportsinvitational_blue.vmdl", knife.Model);
+        Assert.Equal($"models/kolka/val/esportsinvitational/esportsinvitational_{color}.vmdl", knife.Model);
         Assert.Equal("", document.RootElement.GetProperty("Database").GetProperty("Password").GetString());
     }
 
