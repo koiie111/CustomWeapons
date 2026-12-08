@@ -31,6 +31,7 @@ public sealed partial class CustomWeaponsPlugin
         public uint Replacement;
         public string? BornModel;
         public bool BornCustom;
+        public ushort OriginalKnife, Knife, BornKnife;
         public WeaponState.Decorations? Decorations;
         public int Attempts;
     }
@@ -64,6 +65,7 @@ public sealed partial class CustomWeaponsPlugin
             {
                 var choice = Selected(session, running.Category);
                 running.Custom = !string.IsNullOrEmpty(choice);
+                running.Knife = KnifeBase(choice, session.Team);
                 running.Model = running.Custom ? Config.Weapons[running.Category].Skins[choice!].Model : running.Original;
             }
             return;
@@ -110,7 +112,7 @@ public sealed partial class CustomWeaponsPlugin
                 var request = new HeldRefresh(session, check.Pawn, raw, check.Map, category, slot!.Value, state,
                     applied?.OriginalModel ?? model, applied?.Model ?? model, applied != null,
                     IsPersonalWeapon(owner, active, check.Pawn)) { Last = services.LastWeapon.Raw,
-                        Decorations = _decorations.GetValueOrDefault(raw) };
+                        Decorations = _decorations.GetValueOrDefault(raw), OriginalKnife = applied?.OriginalKnife ?? 0, Knife = applied?.Knife ?? 0 };
                 session.HeldRefresh = request; _heldRefreshes[raw] = request;
                 var items = owner.PlayerPawn.Value?.ItemServices?.As<CCSPlayer_ItemServices>();
                 if (items == null) { RemoveHeldRefresh(request); return; }
@@ -189,11 +191,13 @@ public sealed partial class CustomWeaponsPlugin
             request.State.Restore(replacement, services);
             var raw = replacement.EntityHandle.Raw;
             var model = restoreOriginal ? request.Original : request.Model;
+            request.BornKnife = restoreOriginal || request.Knife == 0 ? request.OriginalKnife : request.Knife;
+            SetKnifeBase(replacement, request.BornKnife);
             replacement.SetModel(model);
             request.State.RestoreMesh(replacement);
             request.Replacement = raw; request.BornModel = model; request.BornCustom = !restoreOriginal && request.Custom;
             SetReplacementDecorations(request, replacement, request.BornCustom);
-            if (!restoreOriginal && request.Custom) _applied[raw] = new(request.Original, model);
+            if (!restoreOriginal && request.Custom) _applied[raw] = new(request.Original, model, request.OriginalKnife, request.Knife);
             RememberHeldModel(request.Session, request.Pawn, replacement, model);
             if (request.Last == request.Weapon) services.LastWeapon.Raw = raw;
             else if (new CHandle<CBasePlayerWeapon>(request.Last).Value is { IsValid: true } last && last.OwnerEntity.Raw == request.Pawn)
@@ -221,6 +225,7 @@ public sealed partial class CustomWeaponsPlugin
         try
         {
             request.State.RestoreAppearance(weapon);
+            SetKnifeBase(weapon, request.BornKnife);
             SetReplacementDecorations(request, weapon, request.BornCustom);
             weapon.SetModel(request.BornModel!);
             request.State.RestoreMesh(weapon);
@@ -230,9 +235,10 @@ public sealed partial class CustomWeaponsPlugin
         finally { RemoveHeldRefresh(request); }
         if (request.Model != request.BornModel)
         {
+            SetKnifeBase(weapon, request.Knife == 0 ? request.OriginalKnife : request.Knife);
             weapon.SetModel(request.Model);
             SetReplacementDecorations(request, weapon, request.Custom);
-            if (request.Custom) _applied[request.Replacement] = new(request.Original, request.Model);
+            if (request.Custom) _applied[request.Replacement] = new(request.Original, request.Model, request.OriginalKnife, request.Knife);
             else _applied.Remove(request.Replacement);
             QueueHeldCheck(player, true, changedCategory: request.Category);
         }
