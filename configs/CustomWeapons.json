@@ -19,6 +19,18 @@
     "weapon_knife": {
       "Name": "Нож",
       "Skins": {
+        "knife_midas": {
+          "Name": "Бабочка «Мидас»",
+          "Model": "models/kolka/midas/butterfly_midas.vmdl",
+          "Private": true,
+          "Hide": false
+        },
+        "knife_wolfeyes": {
+          "Name": "Топор «Волчий глаз»",
+          "Model": "models/kolka/val/wolfeyes/wolfeyes.vmdl",
+          "Private": true,
+          "Hide": false
+        },
         "advent_2026_knife_blue": {
           "Name": "Invitational | Лёд",
           "Model": "models/kolka/val/esportsinvitational/esportsinvitational_blue.vmdl",
