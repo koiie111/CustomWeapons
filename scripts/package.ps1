@@ -20,6 +20,9 @@ New-Item -ItemType Directory -Force -Path $gamedataRoot | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'gamedata/customweapons.json') -Destination $gamedataRoot
 Get-ChildItem -LiteralPath $publishRoot -File | Where-Object { $_.Extension -in '.dll', '.json', '.pdb' } |
     Copy-Item -Destination $pluginRoot
+$hudApiRoot = Join-Path $stageRoot 'addons/counterstrikesharp/shared/CustomWeapons.Hud.Api'
+New-Item -ItemType Directory -Force -Path $hudApiRoot | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'src/CustomWeapons.Hud.Api/bin/Release/net10.0/CustomWeapons.Hud.Api.dll') -Destination $hudApiRoot
 if (Test-Path (Join-Path $pluginRoot 'CounterStrikeSharp.API.dll')) { throw 'Do not redistribute the server API in the plugin folder' }
 Copy-Item -LiteralPath (Join-Path $repoRoot 'configs/CustomWeapons.json') -Destination $configRoot
 foreach ($file in 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'WEBSITE-INTEGRATION.md') {
