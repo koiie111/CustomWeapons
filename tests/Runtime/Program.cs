@@ -177,7 +177,7 @@ internal static partial class Program
             var grenade = Give(first, "weapon_flashbang");
             Safety(plugin)();
             ((HashSet<string>)Get(plugin, "_precached")!).Add("models/transferred.vmdl");
-            Call(plugin, "ApplyModel", grenade, "models/transferred.vmdl");
+            Call(plugin, "ApplyModel", grenade, "models/transferred.vmdl", (ushort)0);
             // Transfer actual instance, including model, then throw with OriginalThrower fallback.
             first.PlayerPawn.Value!.WeaponServices!.MyWeapons.Clear();
             first.PlayerPawn.Value.WeaponServices.ActiveWeapon = new(0);
