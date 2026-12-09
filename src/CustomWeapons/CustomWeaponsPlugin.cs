@@ -44,7 +44,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         public readonly Dictionary<(int Team, string Weapon), string> WebsitePending = [];
         public readonly HashSet<string> WebsiteWrites = [];
     }
-    private sealed record Applied(string OriginalModel, string Model);
+    private sealed record Applied(string OriginalModel, string Model, ushort OriginalKnife = 0, ushort Knife = 0);
     private readonly Dictionary<int, Session> _sessions = new();
     private readonly HashSet<int> _grenadeHolders = [];
     private readonly Dictionary<uint, Applied> _applied = new();
@@ -498,7 +498,8 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
             var weapon = handle.Value;
             if (weapon is not { IsValid: true } || !IsPersonalWeapon(player, weapon, pawn.EntityHandle.Raw)) continue;
             var raw = weapon.EntityHandle.Raw;
-            if (forceWeapon == null && !forceTeam && _applied.ContainsKey(raw))
+            if (forceWeapon == null && !forceTeam && _applied.TryGetValue(raw, out var applied) &&
+                (applied.Knife == 0 || weapon.AttributeManager.Item.ItemDefinitionIndex == applied.Knife))
             {
                 if (Config.WebsiteSelectionsEnabled)
                 {
@@ -522,7 +523,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
                 continue;
             }
             if (Config.Weapons[category].Skins.TryGetValue(selected, out var skin) && Allowed(session, selected, skin))
-                if (ApplyModel(weapon, skin.Model)) QueueHeldCheck(player);
+                if (ApplyModel(weapon, skin.Model, KnifeBase(selected, session.Team))) QueueHeldCheck(player);
         }
         session.AppliedTeam = session.Team;
         if (forceTeam)
@@ -536,7 +537,23 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         }
     }
 
-    private bool ApplyModel(CBaseModelEntity entity, string model)
+    private static ushort KnifeBase(string? model, int team) => model switch
+    {
+        "knife_midas" => 515,
+        "knife_wolfeyes" or "advent_2026_knife_blue" or "advent_2026_knife_red" => team == 2 ? (ushort)59 : (ushort)42,
+        _ => 0
+    };
+
+    private static void SetKnifeBase(CBasePlayerWeapon weapon, ushort definition)
+    {
+        var item = weapon.AttributeManager.Item;
+        if (definition == 0 || item.ItemDefinitionIndex == definition) return;
+        weapon.AcceptInput("ChangeSubclass", value: definition.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        item.ItemDefinitionIndex = definition;
+        Utilities.SetStateChanged(weapon, nameof(CEconEntity), "m_AttributeManager");
+    }
+
+    private bool ApplyModel(CBaseModelEntity entity, string model, ushort knife = 0)
     {
         if (!_precached.Contains(model) || !entity.IsValid) return false;
         var raw = entity.EntityHandle.Raw;
@@ -556,9 +573,20 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
                 return false;
             }
         }
-        if (old?.Model == model) return false;
+        ushort originalKnife = old?.OriginalKnife ?? 0;
+        var baseChanged = false;
+        if (knife != 0 || originalKnife != 0)
+        {
+            var weapon = entity.As<CBasePlayerWeapon>();
+            var definition = weapon.AttributeManager.Item.ItemDefinitionIndex;
+            if (originalKnife == 0) originalKnife = definition;
+            var target = knife == 0 ? originalKnife : knife;
+            baseChanged = target != definition;
+            SetKnifeBase(weapon, target);
+        }
+        if (old?.Model == model && !baseChanged) return false;
         entity.SetModel(model);
-        _applied[raw] = new(original, model);
+        _applied[raw] = new(original, model, originalKnife, knife);
         return true;
     }
 
@@ -574,6 +602,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
                 WeaponState.RestoreDecorations(entity.As<CBasePlayerWeapon>(), saved);
                 _decorations.Remove(raw);
             }
+            if (applied.OriginalKnife != 0) SetKnifeBase(entity.As<CBasePlayerWeapon>(), applied.OriginalKnife);
             entity.SetModel(applied.OriginalModel);
         }
         else _decorations.Remove(raw);
