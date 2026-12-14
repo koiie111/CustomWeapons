@@ -147,6 +147,9 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         HudBridgeRegistry.Instance.SetCurrent(_hudBridge);
         if (hotReload && !carriedResources) Logger.LogWarning("CustomWeapons loaded mid-map: change map to precache custom models before applying skins.");
         if (carriedResources) Logger.LogInformation("Recovered {Count} precached CustomWeapons models for the current map.", _precached.Count);
+#if FOURILL_CUSTOM
+        _unified = FourIll.UI.Contracts.Ui.RegisterCustomSkin(SelectFromUi);
+#endif
         Logger.LogInformation("CustomWeapons {Version} loaded; waiting for map readiness.", ModuleVersion);
     }
 
@@ -368,6 +371,9 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
 
     private void OpenWeapons(CCSPlayerController? player)
     {
+#if FOURILL_CUSTOM
+        if (player is { IsValid: true, IsBot: false } && FourIll.UI.Contracts.Ui.Host?.Open(player.SteamID, "shop2") == true) return;
+#endif
         var session = EnsureSession(player);
         if (session == null || player == null) return;
         if (!session.Access.Ready) RequestRefresh();
@@ -422,23 +428,33 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
 
     private void Select(CCSPlayerController player, string weapon, string? id)
     {
+        if (TrySelect(player, weapon, id) is { } failure)
+        {
+            Tell(player, failure);
+            return;
+        }
+        if (Config.WebsiteSelectionsEnabled) return;
+        Tell(player, "Выбор сохранён. Он применяется к вашему оружию этого типа.");
+        OpenSkins(player, weapon);
+    }
+
+    private string? TrySelect(CCSPlayerController player, string weapon, string? id)
+    {
         var session = EnsureSession(player);
-        if (session == null || !Config.Weapons.TryGetValue(weapon, out var definition)) return;
-        if (session.NextChange > Now)
-        {
-            Tell(player, $"Подождите {Math.Ceiling(session.NextChange - Now)} сек."); return;
-        }
+        if (session == null || !Config.Weapons.TryGetValue(weapon, out var definition)) return "Модель недоступна.";
+        if (session.NextChange > Now) return $"Подождите {Math.Ceiling(session.NextChange - Now)} сек.";
         if (id != null && (!definition.Skins.TryGetValue(id, out var skin) || !Allowed(session, id, skin) || !_precached.Contains(skin.Model)))
+            return "Скин недоступен или ещё не загружен в ресурсы карты.";
+        if (Config.WebsiteSelectionsEnabled)
         {
-            Tell(player, "Скин недоступен или ещё не загружен в ресурсы карты."); return;
+            SelectWebsite(player, session, weapon, id);
+            return null;
         }
-        if (Config.WebsiteSelectionsEnabled) { SelectWebsite(player, session, weapon, id); return; }
         _selections.Set(session.SteamId, weapon, id);
         session.NextChange = Now + Config.CooldownSeconds;
         ApplyInventory(player, weapon);
         QueueHeldCheck(player, true, changedCategory: weapon);
-        Tell(player, "Выбор сохранён. Он применяется к вашему оружию этого типа.");
-        OpenSkins(player, weapon);
+        return null;
     }
 
     private static void Tell(CCSPlayerController player, string text) => player.PrintToChat($"[CustomWeapons] {text}");
@@ -683,6 +699,10 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
 
     public override void Unload(bool hotReload)
     {
+#if FOURILL_CUSTOM
+        _unified?.Dispose();
+        _unified = null;
+#endif
         _active = false;
         if (_weaponGrantHooked)
         {
