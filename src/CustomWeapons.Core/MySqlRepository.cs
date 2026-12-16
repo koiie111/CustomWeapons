@@ -69,6 +69,7 @@ public sealed partial class MySqlRepository : IAccessRepository, IWebsiteSelecti
         var access = new List<AccessRow>();
         var selections = new List<WebsiteSelection>();
         var finishes = new List<SavedWeaponFinish>();
+        var knives = new Dictionary<(string,int), string>();
         if (steamIds.Count > 0)
         {
             await using var command = connection.CreateCommand();
@@ -109,8 +110,15 @@ public sealed partial class MySqlRepository : IAccessRepository, IWebsiteSelecti
             while (await reader.ReadAsync(ct))
                 finishes.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
                     reader.IsDBNull(4) ? "" : reader.GetString(4)));
+            await reader.DisposeAsync();
+            command.CommandText = $"SELECT steamid,weapon_team,knife FROM wp_player_knife WHERE steamid IN ({string.Join(',', parameters)}) AND weapon_team IN (0,2,3)";
+            await using var knifeRows = await command.ExecuteReaderAsync(ct);
+            while (await knifeRows.ReadAsync(ct))
+                knives[(knifeRows.GetString(0),knifeRows.GetInt32(1))]=knifeRows.IsDBNull(2)?"":knifeRows.GetString(2);
         }
-        return new(catalog, access, selections, serverUuid, databaseName, finishes);
+        var snapshot = new DatabaseSnapshot(catalog, access, selections, serverUuid, databaseName, finishes);
+        foreach (var pair in knives) snapshot.KnifeBases[pair.Key] = pair.Value;
+        return snapshot;
     }
 }
 

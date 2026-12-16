@@ -35,6 +35,7 @@ public sealed record SavedWeaponFinish(string SteamId, int Team, int Definition,
 
 public sealed class DatabaseSnapshot
 {
+    public Dictionary<(string SteamId,int Team),string> KnifeBases { get; } = new();
     public string? DatabaseServerUuid { get; }
     public string? DatabaseName { get; }
     public IReadOnlyDictionary<string, CatalogEntry> Catalog { get; }

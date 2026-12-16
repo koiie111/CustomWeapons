@@ -24,7 +24,6 @@ public sealed partial class CustomWeaponsPlugin
         ExactWebsitePreference(session, team, weapon) ?? (team != 0 ? ExactWebsitePreference(session, 0, weapon) : null);
 
     private string? WebsiteModel(Session session, int team, string weapon) =>
-        session.WebsitePending.TryGetValue((team, weapon), out var pending) ? pending :
         WebsitePreference(session, team, weapon)?.Model ?? _selections.Get(session.SteamId, weapon);
 
     private void RegisterWebsiteRefreshListeners()
@@ -59,7 +58,7 @@ public sealed partial class CustomWeaponsPlugin
     private void ApplyWebsiteChanges(CCSPlayerController player, Session session)
     {
         if (EnsureSession(player) is not { } current || !ReferenceEquals(session, current)) return;
-        var active = player.PlayerPawn.Value?.WeaponServices?.ActiveWeapon.Value;
+        var active = player.PawnIsAlive ? player.PlayerPawn.Value?.WeaponServices?.ActiveWeapon.Value : null;
         var heldCategory = active is { IsValid: true }
             ? WeaponNames.Resolve(active.DesignerName, active.AttributeManager.Item.ItemDefinitionIndex, Config.Weapons.Keys) : null;
         var heldChanged = false;
@@ -85,11 +84,8 @@ public sealed partial class CustomWeaponsPlugin
         var generation = _mapGeneration; var model = id ?? ""; var slot = player.Slot;
         var menu = MenuManager.GetActiveMenu(player);
         session.NextChange = Now + Config.CooldownSeconds;
-        // Selection/access were validated by Select. Show the same-side choice
-        // immediately while the existing revision-checked transaction commits.
-        // It is not a saved override until SQL acknowledges it.
+        // The effective model must agree with the committed provider snapshot.
         session.WebsitePending[(team, weapon)] = model;
-        ApplyWebsiteChanges(player, session);
         Tell(player, "Сохранение выбора…");
         _ = Task.Run(async () =>
         {
@@ -108,6 +104,7 @@ public sealed partial class CustomWeaponsPlugin
                     owner.SteamID.ToString(System.Globalization.CultureInfo.InvariantCulture) != session.SteamId) return;
                 if (failure != null || revision == null)
                 {
+                    session.UiError = "Не удалось сохранить выбор. Попробуй ещё раз.";
                     if (failure != null) Logger.LogWarning("Website selection write failed ({Type}).", failure.GetType().Name);
                     ApplyWebsiteChanges(owner, session);
                     Tell(owner, failure != null ? "Не удалось сохранить выбор. Повторите позже." : "Выбор изменился на сайте. Откройте меню заново.");
@@ -118,6 +115,7 @@ public sealed partial class CustomWeaponsPlugin
                 // fallback here would also change the other side and import it
                 // as team0 during the next refresh.
                 ApplyWebsiteChanges(owner, session);
+                if (string.IsNullOrEmpty(model)) session.UiNeedsPaint = true;
                 Tell(owner, "Выбор сохранён.");
                 if (menu != null && ReferenceEquals(MenuManager.GetActiveMenu(owner), menu)) OpenSkins(owner, weapon);
                 RequestRefresh();

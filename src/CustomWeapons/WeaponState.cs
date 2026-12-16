@@ -9,6 +9,11 @@ namespace CustomWeapons;
 // Cold, per-replacement snapshots. No schema reads or native attribute calls in tick/safety.
 internal sealed class WeaponState
 {
+#if FOURILL_CUSTOM
+    private const string AttributeSetter = "CAttributeList_SetOrAddAttributeValueByName";
+#else
+    private const string AttributeSetter = "CW_SetOrAddAttributeValueByName";
+#endif
     internal sealed record Attribute(ushort Index, float Value, float Initial, int Currency, bool Bonus);
     internal sealed record Finish(int Paint, int Seed, float Wear, string Name);
     internal sealed record Decorations(Attribute[] Attributes, Attribute[] Dynamic, Finish? CustomFinish = null);
@@ -51,7 +56,7 @@ internal sealed class WeaponState
         _ammo = ammo.ToArray();
         // Resolve/validate everything BEFORE retiring the original weapon.
         if (_attributes.Length + _dynamic.Length != 0)
-            _writeAttribute ??= new(GameData.GetSignature("CW_SetOrAddAttributeValueByName"));
+            _writeAttribute ??= new(GameData.GetSignature(AttributeSetter));
     }
 
     private static Attribute[] Capture(CAttributeList list)
@@ -80,7 +85,7 @@ internal sealed class WeaponState
         bool Hidden(Attribute attr) => IsDecoration(attr) || (finish != null && IsPaintAttribute(attr));
         var saved = new Decorations(attributes.Where(Hidden).ToArray(), dynamic.Where(Hidden).ToArray(), finish);
         if (finish == null && saved.Attributes.Length + saved.Dynamic.Length == 0) return null;
-        _writeAttribute ??= new(GameData.GetSignature("CW_SetOrAddAttributeValueByName"));
+        _writeAttribute ??= new(GameData.GetSignature(AttributeSetter));
         Restore(item.AttributeList, attributes.Where(a => !Hidden(a)).ToArray());
         Restore(item.NetworkedDynamicAttributes, dynamic.Where(a => !Hidden(a)).ToArray());
         if (finish != null)
@@ -103,7 +108,7 @@ internal sealed class WeaponState
         bool Replace(Attribute attr) => IsDecoration(attr) || (restoreFinish && IsPaintAttribute(attr));
         var attributes = Capture(item.AttributeList).Where(a => !Replace(a)).Concat(saved.Attributes.Where(Replace)).ToArray();
         var dynamic = Capture(item.NetworkedDynamicAttributes).Where(a => !Replace(a)).Concat(saved.Dynamic.Where(Replace)).ToArray();
-        _writeAttribute ??= new(GameData.GetSignature("CW_SetOrAddAttributeValueByName"));
+        _writeAttribute ??= new(GameData.GetSignature(AttributeSetter));
         Restore(item.AttributeList, attributes); Restore(item.NetworkedDynamicAttributes, dynamic);
         if (restoreFinish && finish != null)
         {

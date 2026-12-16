@@ -63,11 +63,11 @@ internal static partial class Program
         var beforePreviewRaw=beforePreview.EntityHandle.Raw;
         Call(plugin,"Select",player,"weapon_ak47","gun");await Until(()=>repo.Writes.Count==1);
         repo.Requests.TryPeek(out var request);Check(request.Team==3&&request.Revision==2&&request.Model=="gun","Menu write uses current side and exact SQL revision");
-        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="gun","Pending SQL write immediately previews the validated model");
-        Server.DrainFrames();Check(CurrentAk(player).Model=="models/gun.vmdl","Native model settles before the SQL write is acknowledged");
-        Check(CurrentAk(player).EntityHandle.Raw!=beforePreviewRaw,"Website preview replaces the held instance before SQL acknowledgement");
-        Check(CurrentAk(player).Clip1==4&&BitConverter.SingleToInt32Bits(CustomWeapons.EconAttributeVector.Read(CurrentAk(player).AttributeManager.Item.NetworkedDynamicAttributes).Single(a=>a.AttributeDefinitionIndex==80).Value)==321,"Immediate preview retains ammo and native StatTrak bits");
-        Check(((IDictionary)session.GetType().GetField("WebsiteOverrides")!.GetValue(session)!).Count==0,"Preview is not a committed SQL override");
+        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Pending SQL write keeps the committed stock choice");
+        Server.DrainFrames();
+        Check(CurrentAk(player).Model!="models/gun.vmdl" && CurrentAk(player).EntityHandle.Raw==beforePreviewRaw,
+            "No model or held instance changes before SQL acknowledgement");
+        Check(((IDictionary)session.GetType().GetField("WebsiteOverrides")!.GetValue(session)!).Count==0,"Pending choice is not a committed SQL override");
         Call(plugin,"Select",player,"weapon_ak47",null);Check(repo.Writes.Count==1,"Repeated selection cannot queue a second write while saving");
         access.Succeed(new([],[],[new(id,"weapon_ak47","",2,3),new(id,"weapon_ak47","",6,2)]));
         player.TeamNum=2;Call(plugin,"EnsureSession",player);
@@ -76,17 +76,22 @@ internal static partial class Program
         repo.Writes.TryDequeue(out var saved);saved!.SetResult(3);
         await Until(()=>((IDictionary)session.GetType().GetField("WebsiteOverrides")!.GetValue(session)!).Count==1);
         Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="gun","Newly committed menu choice survives older in-flight snapshot");
+        Server.DrainFrames();
+        Check(CurrentAk(player).Model=="models/gun.vmdl" && CurrentAk(player).EntityHandle.Raw!=beforePreviewRaw,
+            "Committed selection replaces the held instance");
+        Check(CurrentAk(player).Clip1==4&&BitConverter.SingleToInt32Bits(CustomWeapons.EconAttributeVector.Read(CurrentAk(player).AttributeManager.Item.NetworkedDynamicAttributes).Single(a=>a.AttributeDefinitionIndex==80).Value)==321,
+            "Committed selection retains ammo and native StatTrak bits");
         access.Succeed(new([],[],[new(id,"weapon_ak47","",4,3)]));
         Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Newer website choice supersedes pending menu override");
         Call(plugin,"Select",player,"weapon_ak47","gun");await Until(()=>repo.Writes.Count==1);repo.Writes.TryDequeue(out var conflict);conflict!.SetResult(null);
         await Until(()=>((HashSet<string>)session.GetType().GetField("WebsiteWrites")!.GetValue(session)!).Count==0);
         Check(((IDictionary)session.GetType().GetField("WebsiteOverrides")!.GetValue(session)!).Count==0,"Conflicted menu write does not publish an override");
-        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Conflicted write reverts the temporary model to confirmed stock");
+        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Conflicted write retains the confirmed stock selection");
         Check(((IDictionary)session.GetType().GetField("WebsitePending")!.GetValue(session)!).Count==0,"Conflict clears the temporary preview");
         Server.DrainFrames();Check(CurrentAk(player).Model!="models/gun.vmdl"&&CurrentAk(player).Clip1==4&&BitConverter.SingleToInt32Bits(CustomWeapons.EconAttributeVector.Read(CurrentAk(player).AttributeManager.Item.NetworkedDynamicAttributes).Single(a=>a.AttributeDefinitionIndex==80).Value)==321,"Conflict restores held stock model without losing ammo or StatTrak");
         Call(plugin,"Select",player,"weapon_ak47","gun");await Until(()=>repo.Writes.Count==1);repo.Writes.TryDequeue(out var failed);failed!.SetException(new IOException("fixture write failure"));
         await Until(()=>((HashSet<string>)session.GetType().GetField("WebsiteWrites")!.GetValue(session)!).Count==0);
-        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Failed SQL write rolls back its temporary model");
+        Check((string?)Call(plugin,"Selected",session,"weapon_ak47")=="","Failed SQL write retains the last confirmed model");
         Check(((IDictionary)session.GetType().GetField("WebsitePending")!.GetValue(session)!).Count==0,"Failed write releases temporary preference");
         player.TeamNum=0;Call(plugin,"Select",player,"weapon_ak47","gun");Check(repo.Writes.Count==0,"Spectator cannot change global legacy preference");
         player.TeamNum=3;Call(plugin,"Select",player,"weapon_ak47","gun");await Until(()=>repo.Writes.Count==1);repo.Writes.TryDequeue(out var stale);
