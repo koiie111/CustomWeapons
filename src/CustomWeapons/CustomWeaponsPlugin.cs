@@ -20,7 +20,7 @@ namespace CustomWeapons;
 public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 {
     public override string ModuleName => "CustomWeapons";
-    public override string ModuleVersion => "1.0.5-skins3d.7-hud.finish.5";
+    public override string ModuleVersion => "1.0.5-skins3d.7-hud.finish.8";
     public override string ModuleAuthor => "koiie111";
     public override string ModuleDescription => "Custom weapon models with MySQL access and local selections";
     public PluginConfig Config { get; set; } = new();
@@ -43,6 +43,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         public readonly Dictionary<(int Team, string Weapon), string?> WebsiteEffective = [];
         public readonly Dictionary<(int Team, string Weapon), string> WebsitePending = [];
         public readonly HashSet<string> WebsiteWrites = [];
+        public string? UiError; public bool UiAwaitingSnapshot, UiNeedsPaint;
     }
     private sealed record Applied(string OriginalModel, string Model, ushort OriginalKnife = 0, ushort Knife = 0);
     private readonly Dictionary<int, Session> _sessions = new();
@@ -176,7 +177,14 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         });
         RegisterEventHandler<EventPlayerSpawn>((ev, _) =>
         {
-            if (EnsureSession(ev.Userid) is {} session) CancelHeldRefresh(session, false);
+            if (EnsureSession(ev.Userid) is {} session) {
+                CancelHeldRefresh(session, false);
+                if (session.UiNeedsPaint) Server.NextFrame(() => {
+                    var current = new CHandle<CCSPlayerController>(session.Controller).Value;
+                    if (_active && current is { IsValid:true } && _sessions.TryGetValue(current.Slot,out var live)
+                        && ReferenceEquals(live,session)) RefreshUiPaint(current,session);
+                });
+            }
             Schedule(ev.Userid); return HookResult.Continue;
         });
         RegisterEventHandler<EventPlayerDeath>((ev, _) =>
@@ -256,7 +264,7 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
         if (_sessions.TryGetValue(player.Slot, out var existing) && existing.SteamId == steamId &&
             existing.Controller == player.EntityHandle.Raw)
         {
-            if (Config.WebsiteSelectionsEnabled) existing.Team = player.TeamNum is 2 or 3 ? player.TeamNum : 0;
+            if (Config.WebsiteSelectionsEnabled) existing.Team = player.TeamNum is 2 or 3 ? player.TeamNum : existing.Team;
             return existing;
         }
         if (existing != null)
@@ -292,6 +300,16 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
             else _grenadeHolders.Remove(player.Slot);
         }
         return session.Inventory.Update(current);
+    }
+
+    private void RefreshUiPaint(CCSPlayerController player, Session session)
+    {
+#if FOURILL_CUSTOM
+        if (!session.UiNeedsPaint || session.UiAwaitingSnapshot || !player.PawnIsAlive ||
+            player.TeamNum is not (2 or 3) || !session.Access.Ready) return;
+        if (FourIll.UI.Contracts.Ui.ReloadAppearance?.Invoke(new(player.SteamID,player.Slot,session.Controller)) == true)
+            session.UiNeedsPaint = false;
+#endif
     }
 
     private void RequestRefresh()
@@ -347,12 +365,15 @@ public sealed partial class CustomWeaponsPlugin : BasePlugin, IPluginConfig<Plug
                 {
                     if (!_sessions.TryGetValue(slot, out var current) || !ReferenceEquals(current, session)) continue;
                     if (result != null) session.Access.Succeed(result); else session.Access.Fail();
+                    // A snapshot started before the finish commit is not its confirmation.
+                    if (!_refreshAgain) session.UiAwaitingSnapshot = false;
                     if (_lifecycle?.MapReady != true) continue;
                     var player = new CHandle<CCSPlayerController>(session.Controller).Value;
                     if (player is { IsValid: true })
                     {
                         if (Config.WebsiteSelectionsEnabled) ApplyWebsiteChanges(player, session);
                         else ApplyInventory(player);
+                        if (result != null) RefreshUiPaint(player,session);
                     }
                 }
                 CompleteHudRefresh(hudSequence, generation, result);

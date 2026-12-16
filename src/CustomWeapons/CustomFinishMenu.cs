@@ -25,6 +25,9 @@ public sealed partial class CustomWeaponsPlugin
         if (session.Access.Snapshot is not { } snapshot) return null;
         foreach (var finish in finishes)
         {
+            if (finish.Definition is >= 500 and < 600 &&
+                (snapshot.KnifeBases.GetValueOrDefault((session.SteamId,session.Team)) ??
+                 snapshot.KnifeBases.GetValueOrDefault((session.SteamId,0))) != finish.Weapon) continue;
             var row = snapshot.WeaponFinishes.GetValueOrDefault((session.SteamId, session.Team, finish.Definition))
                 ?? snapshot.WeaponFinishes.GetValueOrDefault((session.SteamId, 0, finish.Definition));
             if (row?.Paint == finish.Paint && row.Name == finish.Name) return finish;
@@ -32,7 +35,7 @@ public sealed partial class CustomWeaponsPlugin
         return null;
     }
 
-    private void SelectFinish(CCSPlayerController player, CustomFinish finish)
+    private void SelectFinish(CCSPlayerController player, CustomFinish finish, bool remove = false)
     {
         var session = EnsureSession(player);
         if (session == null || session.Team is not (2 or 3) || _repository is not MySqlRepository repository
@@ -46,7 +49,7 @@ public sealed partial class CustomWeaponsPlugin
         _ = Task.Run(async () =>
         {
             bool saved = false;
-            try { saved = await repository.EquipFinishAsync(session.SteamId, team, finish, serverId, pilot, _stop.Token); }
+            try { saved = await repository.EquipFinishAsync(session.SteamId, team, finish, serverId, pilot, _stop.Token, remove); }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
             catch (Exception error) { Logger.LogWarning("Custom finish save failed ({Type}).", error.GetType().Name); }
             if (!_active) return;
@@ -56,8 +59,13 @@ public sealed partial class CustomWeaponsPlugin
                 var current = Utilities.GetPlayerFromSlot(slot);
                 if (!_active || current is not { IsValid: true } || current.EntityHandle.Raw != session.Controller
                     || !_sessions.TryGetValue(slot, out var live) || !ReferenceEquals(session, live)) return;
-                Tell(current, saved ? "Покрытие выбрано." : "Покрытие недоступно или выбор не сохранился.");
-                if (saved) RequestRefresh();
+                if (!saved) session.UiError = "Не удалось сохранить покрытие.";
+                Tell(current, saved ? "Выбор сохранён." : "Покрытие недоступно или выбор не сохранился.");
+                if (saved) {
+                    session.UiAwaitingSnapshot = true;
+                    session.UiNeedsPaint = true;
+                    RequestRefresh();
+                }
             });
         });
     }

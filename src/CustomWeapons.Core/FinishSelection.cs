@@ -6,7 +6,7 @@ namespace CustomWeapons.Core;
 public sealed partial class MySqlRepository
 {
     public async Task<bool> EquipFinishAsync(string steamId, int team, CustomFinish finish, uint serverId,
-        bool pilot, CancellationToken cancellationToken)
+        bool pilot, CancellationToken cancellationToken, bool remove = false)
     {
         ValidateWebsiteSelection(steamId, team, finish.Weapon, "");
         if (team is not (2 or 3) || !CustomFinish.Catalog.Contains(finish)) return false;
@@ -28,6 +28,7 @@ public sealed partial class MySqlRepository
                 command.Parameters.AddWithValue("@steam", steamId);
                 command.Parameters.AddWithValue("@team", team);
                 command.Parameters.AddWithValue("@weapon", finish.Weapon);
+                command.Parameters.AddWithValue("@slot", finish.Definition is >=500 and <600 ? "weapon_knife" : finish.Weapon);
                 command.Parameters.AddWithValue("@def", finish.Definition);
                 command.Parameters.AddWithValue("@key", finish.Key);
                 command.Parameters.AddWithValue("@paint", finish.Paint);
@@ -37,7 +38,12 @@ public sealed partial class MySqlRepository
                 command.Parameters.AddWithValue("@revision", Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant());
                 return await command.ExecuteNonQueryAsync(ct);
             }
-            var changed = await Write("""
+            // Never clear a newer selection or other customisations (stickers, wear, charm).
+            var changed = remove ? await Write("""
+                UPDATE wp_player_skins SET weapon_paint_id=0,weapon_nametag=''
+                WHERE steamid=@steam AND weapon_team=@team AND weapon_defindex=@def
+                  AND weapon_paint_id=@paint AND BINARY weapon_nametag=@label
+                """) : await Write("""
                 INSERT INTO wp_player_skins(steamid,weapon_team,weapon_defindex,weapon_paint_id,weapon_seed,weapon_wear,weapon_nametag)
                 SELECT @steam,@team,@def,@paint,0,0.001,@label
                 WHERE (SELECT COUNT(*) FROM cw_skins WHERE BINARY model=@key AND (active=1 OR @pilot=1))=1
@@ -47,12 +53,12 @@ public sealed partial class MySqlRepository
                     weapon_wear=VALUES(weapon_wear),weapon_nametag=VALUES(weapon_nametag)
                 """);
             if (changed == 0) return false;
-            await Write("""
+            if (!remove) await Write("""
                 INSERT INTO cw_site_selections(steamid64,weapon_team,weapon,model,revision)
-                VALUES(@steam,@team,@weapon,'',1)
+                VALUES(@steam,@team,@slot,'',1)
                 ON DUPLICATE KEY UPDATE revision=revision+IF(model<>'',1,0),model=''
                 """);
-            if (finish.Definition is >= 500 and < 600)
+            if (!remove && finish.Definition is >= 500 and < 600)
                 await Write("""
                     INSERT INTO wp_player_knife(steamid,weapon_team,knife) VALUES(@steam,@team,@weapon)
                     ON DUPLICATE KEY UPDATE knife=VALUES(knife)
